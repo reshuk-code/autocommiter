@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AutoCommiter — Ghost in the Machine</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,300;0,400;0,600;0,700;1,300&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+
+<canvas id="bg-canvas"></canvas>
+
+<div class="scanline"></div>
+
+<div class="container">
+
+  <header>
+    <div class="header-inner">
+      <div class="logo-mark">
+        <span class="logo-bracket">[</span>
+        <span class="logo-icon">⚡</span>
+        <span class="logo-bracket">]</span>
+      </div>
+      <div>
+        <h1>AutoCommiter</h1>
+        <p class="tagline">// ghost commits on autopilot — server-side scheduler</p>
+      </div>
+    </div>
+    <div class="status-pill" id="header-status">
+      <span class="pill-dot"></span>
+      <span class="pill-text">Ready</span>
+    </div>
+  </header>
+
+  <!-- ──────────── SECTIONS ──────────── -->
+
+  <!-- AUTH -->
+  <section id="auth-section" class="section-card">
+    <div class="card-eyebrow">01 / connect</div>
+    <h2 class="card-heading">Link Your GitHub</h2>
+    <p class="card-desc">Enter a Personal Access Token with <code>repo</code> scope. Once added, it's saved to your browser — never sent to our servers raw.</p>
+
+    <div id="auth-error" class="alert alert-error" style="display:none"></div>
+
+    <div class="field-wrap">
+      <label for="pat-input" class="field-label">Personal Access Token</label>
+      <div class="input-suffix-wrap">
+        <input type="password" id="pat-input" class="field-input" placeholder="ghp_xxxxxxxxxxxxxxxx" autocomplete="off">
+        <button class="toggle-vis" onclick="togglePatVisibility()" title="Show/Hide">👁</button>
+      </div>
+      <p class="field-hint">Generate at <a href="https://github.com/settings/tokens/new" target="_blank">github.com/settings/tokens</a> — enable <strong>repo</strong> scope. Saved in localStorage only.</p>
+    </div>
+
+    <button class="btn btn-primary" id="connect-btn" onclick="connectGitHub()">
+      <svg class="btn-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.374 0 0 5.373 0 12c0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23A11.509 11.509 0 0 1 12 5.803c1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576C20.566 21.797 24 17.3 24 12c0-6.627-5.373-12-12-12z"/></svg>
+      Authenticate with GitHub
+    </button>
+  </section>
+
+  <!-- MAIN SETUP -->
+  <section id="main-section" class="hidden">
+
+    <!-- User Card -->
+    <div class="section-card compact">
+      <div class="card-eyebrow">account</div>
+      <div class="user-row" id="user-row">
+        <img class="user-avatar" id="user-avatar" src="" alt="">
+        <div class="user-meta">
+          <div class="user-name" id="user-name">—</div>
+          <div class="user-handle" id="user-handle">@—</div>
+        </div>
+        <div class="user-actions">
+          <div id="active-sessions-pill" class="sessions-pill" style="display:none">
+            <span id="active-count">0</span> active
+          </div>
+          <button class="btn btn-ghost sm" onclick="logout()">Disconnect</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Active Sessions Recovery -->
+    <div id="active-sessions-section" class="section-card hidden">
+      <div class="card-eyebrow">02 / resume</div>
+      <h2 class="card-heading">Active Sessions</h2>
+      <div id="active-sessions-list" class="sessions-list"></div>
+    </div>
+
+    <!-- Repo Picker -->
+    <div class="section-card">
+      <div class="card-eyebrow">02 / repository</div>
+      <h2 class="card-heading">Select Target Repo</h2>
+
+      <div class="search-wrap">
+        <span class="search-icon">⌕</span>
+        <input type="text" id="repo-search" class="field-input search-input" placeholder="Search repositories..." oninput="filterRepos()">
+      </div>
+      <div class="repo-list" id="repo-list">
+        <div class="empty-state"><span class="spinner"></span> Loading repos...</div>
+      </div>
+      <p class="field-hint" style="margin-top:10px">Selected: <span id="selected-repo-display" class="accent-text">None</span></p>
+    </div>
+
+    <!-- Settings -->
+    <div class="section-card">
+      <div class="card-eyebrow">03 / configure</div>
+      <h2 class="card-heading">Commit Schedule</h2>
+
+      <div class="settings-grid">
+        <div class="field-wrap">
+          <label class="field-label">Commit Interval</label>
+          <div class="slider-row">
+            <input type="range" id="interval-range" min="1" max="120" value="30" oninput="updateIntervalDisplay()">
+            <span class="slider-val" id="interval-display">30m</span>
+          </div>
+          <p class="field-hint">Time between each commit</p>
+        </div>
+
+        <div class="field-wrap">
+          <label class="field-label">Duration (Days)</label>
+          <div class="slider-row">
+            <input type="range" id="days-range" min="1" max="30" value="7" oninput="updateDaysDisplay()">
+            <span class="slider-val" id="days-display">7d</span>
+          </div>
+          <p class="field-hint">Total session length</p>
+        </div>
+      </div>
+
+      <div class="field-wrap">
+        <label class="field-label">Target Branch</label>
+        <input type="text" id="branch-input" class="field-input" value="main" placeholder="main">
+      </div>
+
+      <div class="field-wrap">
+        <label class="field-label">Code Topics</label>
+        <div class="topic-tags" id="topic-tags">
+          <span class="topic active" onclick="toggleTopic(this)">Algorithms</span>
+          <span class="topic active" onclick="toggleTopic(this)">Data Structures</span>
+          <span class="topic active" onclick="toggleTopic(this)">Utilities</span>
+          <span class="topic active" onclick="toggleTopic(this)">Math</span>
+          <span class="topic" onclick="toggleTopic(this)">String Processing</span>
+          <span class="topic" onclick="toggleTopic(this)">File Helpers</span>
+          <span class="topic" onclick="toggleTopic(this)">Network</span>
+          <span class="topic" onclick="toggleTopic(this)">Design Patterns</span>
+          <span class="topic" onclick="toggleTopic(this)">CLI Tools</span>
+          <span class="topic" onclick="toggleTopic(this)">Parsers</span>
+          <span class="topic" onclick="toggleTopic(this)">Sorting</span>
+          <span class="topic" onclick="toggleTopic(this)">Caching</span>
+        </div>
+      </div>
+
+      <div class="session-estimate" id="session-estimate">
+        <div class="estimate-item"><span class="est-label">Est. Commits</span><span class="est-val" id="est-commits">—</span></div>
+        <div class="estimate-item"><span class="est-label">End Date</span><span class="est-val" id="est-enddate">—</span></div>
+        <div class="estimate-item"><span class="est-label">Files Created</span><span class="est-val" id="est-files">—</span></div>
+      </div>
+
+      <div id="start-error" class="alert alert-error" style="display:none"></div>
+      <button class="btn btn-primary" id="start-btn" onclick="startAutoCommit()">
+        ⚡ Launch AutoCommiter
+      </button>
+    </div>
+  </section>
+
+  <!-- RUNNING SECTION -->
+  <section id="running-section" class="hidden">
+    <div class="section-card live-card">
+      <div class="live-header">
+        <div>
+          <div class="card-eyebrow">live session</div>
+          <h2 class="card-heading" id="run-repo-name">—</h2>
+        </div>
+        <div class="live-badges">
+          <span class="live-badge"><span class="live-dot"></span>Running</span>
+          <button class="btn btn-ghost sm" onclick="showConfig()">← Config</button>
+        </div>
+      </div>
+
+      <!-- Stats -->
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-num" id="stat-commits">0</div>
+          <div class="stat-name">Commits</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-num" id="stat-files">0</div>
+          <div class="stat-name">Files</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-num" id="stat-days-left">—</div>
+          <div class="stat-name">Days Left</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-num accent-green" id="stat-next">—</div>
+          <div class="stat-name">Next Commit</div>
+        </div>
+      </div>
+
+      <!-- Progress -->
+      <div class="progress-section">
+        <div class="progress-labels">
+          <span>Overall Progress</span>
+          <span id="prog-pct" class="accent-text">0%</span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" id="progress-fill"></div>
+        </div>
+      </div>
+
+      <!-- Last commit -->
+      <div class="last-commit-card" id="last-commit-card">
+        <span class="lc-icon">↗</span>
+        <div class="lc-info">
+          <div class="lc-msg" id="lc-msg">Waiting for first commit...</div>
+          <div class="lc-file" id="lc-file"></div>
+        </div>
+      </div>
+
+      <!-- Log terminal -->
+      <div class="terminal-wrap">
+        <div class="terminal-bar">
+          <span class="t-dot t-red"></span><span class="t-dot t-yellow"></span><span class="t-dot t-green"></span>
+          <span class="t-title">autocommiter.log</span>
+          <button class="t-clear" onclick="clearLog()">clear</button>
+        </div>
+        <div class="log-terminal" id="log-terminal"></div>
+      </div>
+
+      <!-- Actions -->
+      <div class="session-actions">
+        <button class="btn btn-outline-accent" onclick="refreshSession()">↻ Refresh</button>
+        <button class="btn btn-danger" onclick="stopSession()">⏹ Stop Session</button>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<footer class="site-footer">
+  AutoCommiter v2 &mdash; Commits run server-side until your deadline &middot; Token stored in your browser only
+</footer>
+
+<script src="/js/app.js"></script>
+</body>
+</html>
